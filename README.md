@@ -6,6 +6,7 @@
 
 - POSIX-окружение с GNU Make, Python 3.11–3.13 (`venv` и `pip`), OpenSSH и Multipass.
 - На Windows запускайте Make и Ansible из Ubuntu в WSL2. Установите Multipass в Windows и проверьте, что `multipass.exe` доступен из WSL. Храните рабочий каталог на Linux-томе WSL, где SSH-ключи можно ограничить правами `0600`.
+- Если из WSL2 нет прямого маршрута к VM, `make provision` передаёт SSH-трафик через TCP-соединение Windows PowerShell с VM. OpenSSH в WSL продолжает сверять ключ сервера. Адрес JSON из `make run` можно открыть в браузере Windows.
 - VM использует 2 vCPU, 4 ГБ RAM и 20 ГБ диска. Интернет нужен для скачивания образа Ubuntu, пакетов и контейнеров, а также для обращения к сайту цитат.
 - Для локального `make ci` нужен Docker CLI с Compose. Рабочий Docker Engine Ansible устанавливает внутри VM из официального репозитория Docker для Ubuntu.
 

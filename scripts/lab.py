@@ -1,10 +1,13 @@
+import base64
 import json
 import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
+from ipaddress import IPv4Address
 from pathlib import Path
 from uuid import uuid4
 
@@ -63,18 +66,45 @@ def setup_keys():
             )
 
 
+def windows_ssh_proxy(address):
+    if not shutil.which("multipass.exe"):
+        return None
+    try:
+        with socket.create_connection((address, 22), timeout=3):
+            return None
+    except OSError:
+        pass
+
+    powershell = shutil.which("powershell.exe") or (
+        "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+    )
+    if not Path(powershell).is_file():
+        raise RuntimeError("WSL не видит SSH VM напрямую, а PowerShell для соединения через Windows недоступен.")
+    script = (ROOT / "scripts" / "windows-ssh-proxy.ps1").read_text(encoding="utf-8")
+    script = script.replace("LAB_IPV4", str(IPv4Address(address)))
+    payload = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    print("SSH из WSL пойдёт через сетевое соединение Windows.", flush=True)
+    return shlex.join([powershell, "-NoProfile", "-NoLogo", "-NonInteractive", "-EncodedCommand", payload])
+
+
 def write_inventory(address):
     key = PIN.read_text(encoding="utf-8").strip()
     KNOWN_HOSTS.write_text(f"{address} {key}\n", encoding="utf-8")
+    proxy = windows_ssh_proxy(address)
+    ssh_args = [
+        "-o StrictHostKeyChecking=yes", "-o IdentitiesOnly=yes",
+        "-o HostKeyAlgorithms=ssh-ed25519", "-o GlobalKnownHostsFile=/dev/null",
+        f"-o UserKnownHostsFile={shlex.quote(str(KNOWN_HOSTS))}",
+    ]
+    if proxy:
+        proxy_option = shlex.quote(f"ProxyCommand={proxy}")
+        ssh_args.append(f"-o {proxy_option}")
     connection = {
         "ansible_host": address,
         "ansible_user": "admin",
         "ansible_ssh_private_key_file": str(ADMIN_KEY),
-        "ansible_ssh_common_args": " ".join((
-            "-o StrictHostKeyChecking=yes", "-o IdentitiesOnly=yes",
-            "-o HostKeyAlgorithms=ssh-ed25519", "-o GlobalKnownHostsFile=/dev/null",
-            f"-o UserKnownHostsFile={shlex.quote(str(KNOWN_HOSTS))}",
-        )),
+        "ansible_ssh_common_args": " ".join(ssh_args),
+        "lab_ssh_windows_proxy": proxy is not None,
         "lab_bootstrap_key_file": str(BOOTSTRAP_KEY),
         "lab_admin_public_key": ADMIN_KEY.with_suffix(".pub").read_text(encoding="utf-8").strip(),
     }
