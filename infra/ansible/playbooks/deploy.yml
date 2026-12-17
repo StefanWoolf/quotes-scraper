@@ -1,0 +1,7 @@
+---
+- name: Развернуть сервисы скрапера
+  hosts: lab
+  gather_facts: false
+  become: true
+  roles:
+    - scraper

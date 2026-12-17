@@ -1,0 +1,24 @@
+---
+- name: Создать пользователя admin с группой sudo
+  ansible.builtin.user:
+    name: admin
+    groups: sudo
+    append: false
+    shell: /bin/bash
+    create_home: true
+    password_lock: true
+
+- name: Установить открытый ключ admin
+  ansible.posix.authorized_key:
+    user: admin
+    key: "{{ lab_admin_public_key }}"
+    exclusive: true
+
+- name: Настроить sudo для автоматизации на лабораторной VM
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/90-quotes-admin
+    content: "admin ALL=(ALL) NOPASSWD:ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s

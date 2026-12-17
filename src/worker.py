@@ -2,110 +2,153 @@ import argparse
 import json
 import logging
 import os
-import sys
+import re
+import socket
 import time
+from pathlib import Path
+from urllib.parse import urlsplit
 
-import boto3
-from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError
 from playwright.sync_api import Error as PlaywrightError
+from redis import Redis
+from redis.exceptions import RedisError, ResponseError
 
 from scraper import scrape
 
+STREAM = "jobs"
+GROUP = "scrapers"
+CLAIM_IDLE_MS = 10_000
+JOB_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 LOG = logging.getLogger(__name__)
-ACTION = "scrape_quotes"
-RESULT_WAIT_SECONDS = 120
 
 
-def result_key(message_id):
-    return f"quotes/{message_id}.json"
+def check_job(job_id, url):
+    if not JOB_ID.fullmatch(job_id):
+        raise ValueError("Недопустимый job_id")
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Ожидается HTTP(S) URL")
 
 
-def process_message(sqs, s3, queue_url, bucket, message):
-    job = json.loads(message["Body"])
-    if job != {"action": ACTION}:
-        raise ValueError("Ожидалось задание scrape_quotes")
-
-    quotes = scrape()
-    if not quotes:
-        raise ValueError("Цитаты не найдены")
-
-    key = result_key(message["MessageId"])
-    s3.put_object(
-        Bucket=bucket,
-        Key=key,
-        Body=json.dumps(quotes, ensure_ascii=False, indent=2).encode("utf-8"),
-        ContentType="application/json",
-    )
-    LOG.info("Сохранено %s цитат в s3://%s/%s", len(quotes), bucket, key)
-    sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"])
-    LOG.info("Сообщение %s удалено из SQS", message["MessageId"])
+def ensure_group(redis):
+    try:
+        redis.xgroup_create(STREAM, GROUP, id="0", mkstream=True)
+    except ResponseError as error:
+        if not str(error).startswith("BUSYGROUP"):
+            raise
 
 
-def work(sqs, s3, queue_url, bucket):
-    LOG.info("Ожидание заданий из %s", queue_url)
+def write_result(path, quotes):
+    temporary = path.with_name(f".{path.stem}.tmp")
+    try:
+        with temporary.open("w", encoding="utf-8") as output:
+            json.dump(quotes, output, ensure_ascii=False, indent=2)
+            output.write("\n")
+            output.flush()
+            os.fsync(output.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def process_job(redis, directory, message_id, job):
+    job_id, url = job["job_id"], job["url"]
+    check_job(job_id, url)
+    path = directory / f"{job_id}.json"
+    if path.exists():
+        quotes = json.loads(path.read_text(encoding="utf-8"))
+        LOG.info("Повторное задание %s, используем готовый результат", job_id)
+    else:
+        quotes = scrape(url)
+        if not quotes:
+            raise ValueError("Цитаты не найдены")
+        write_result(path, quotes)
+        LOG.info("Записано %s цитат в %s", len(quotes), path)
+
+    if not isinstance(quotes, list) or not quotes:
+        raise ValueError(f"Пустой или некорректный результат {path}")
+    if redis.getdel(f"lab:fault:{job_id}"):
+        LOG.warning("Тестовый сбой после записи %s, перед XACK", job_id)
+        os._exit(77)
+    redis.xack(STREAM, GROUP, message_id)
+    LOG.info("Подтверждено задание %s (%s)", job_id, message_id)
+
+
+def work(redis, directory):
+    consumer = socket.gethostname()
+    cursor = "0-0"
+    LOG.info("Воркер %s ожидает задания из %s", consumer, STREAM)
     while True:
         try:
-            response = sqs.receive_message(
-                QueueUrl=queue_url, MaxNumberOfMessages=1, WaitTimeSeconds=10
+            cursor, jobs, _ = redis.xautoclaim(
+                STREAM, GROUP, consumer, CLAIM_IDLE_MS, start_id=cursor, count=1
             )
-        except (BotoCoreError, ClientError):
-            LOG.exception("Ошибка чтения SQS")
+            if not jobs:
+                streams = redis.xreadgroup(
+                    GROUP, consumer, {STREAM: ">"}, count=1, block=1000
+                )
+                if not streams:
+                    continue
+                _, jobs = streams[0]
+            for message_id, job in jobs:
+                try:
+                    process_job(redis, directory, message_id, job)
+                except (KeyError, ValueError, OSError, PlaywrightError):
+                    LOG.exception("Задание %s осталось в pending", message_id)
+        except RedisError:
+            LOG.exception("Ошибка Redis")
             time.sleep(2)
-            continue
-
-        for message in response.get("Messages", []):
-            try:
-                process_message(sqs, s3, queue_url, bucket, message)
-            except (BotoCoreError, ClientError, PlaywrightError, ValueError):
-                LOG.exception("Ошибка обработки сообщения %s", message["MessageId"])
 
 
-def submit(sqs, s3, queue_url, bucket):
-    response = sqs.send_message(
-        QueueUrl=queue_url, MessageBody=json.dumps({"action": ACTION})
-    )
-    message_id = response["MessageId"]
-    key = result_key(message_id)
-    LOG.info("Отправлено одно задание %s", message_id)
+def submit(redis, job_id, url, fault):
+    check_job(job_id, url)
+    with redis.pipeline() as transaction:
+        if fault:
+            transaction.set(f"lab:fault:{job_id}", "1", ex=300)
+        transaction.xadd(STREAM, {"job_id": job_id, "url": url})
+        print(transaction.execute()[-1])
 
-    deadline = time.monotonic() + RESULT_WAIT_SECONDS
-    while time.monotonic() < deadline:
-        try:
-            response = s3.get_object(Bucket=bucket, Key=key)
-        except s3.exceptions.NoSuchKey:
-            time.sleep(1)
-            continue
 
-        with response["Body"] as body:
-            payload = body.read()
-        quotes = json.loads(payload)
-        if not isinstance(quotes, list) or not quotes:
-            raise ValueError(f"Пустой или некорректный результат в s3://{bucket}/{key}")
-        LOG.info("Из S3 прочитано %s цитат: s3://%s/%s", len(quotes), bucket, key)
-        sys.stdout.buffer.write(payload + b"\n")
-        return
+def stream_id(value):
+    milliseconds, sequence = value.split("-", 1)
+    return int(milliseconds), int(sequence)
 
-    raise TimeoutError(f"Результат {message_id} не появился в S3 за {RESULT_WAIT_SECONDS} с")
+
+def status(redis, message_id):
+    group = next(row for row in redis.xinfo_groups(STREAM) if row["name"] == GROUP)
+    delivered = False
+    pending = False
+    if message_id:
+        delivered = stream_id(group["last-delivered-id"]) >= stream_id(message_id)
+        pending = bool(redis.xpending_range(STREAM, GROUP, message_id, message_id, 1))
+    print(json.dumps({
+        "pending": redis.xpending(STREAM, GROUP)["pending"],
+        "delivered": delivered,
+        "entry_pending": pending,
+    }))
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("work", "submit"))
-    command = parser.parse_args().command
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("work")
+    sender = commands.add_parser("submit")
+    sender.add_argument("job_id")
+    sender.add_argument("url")
+    sender.add_argument("--fault", action="store_true")
+    query = commands.add_parser("status")
+    query.add_argument("--message-id")
+    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
-    endpoint = os.environ["AWS_ENDPOINT_URL"]
-    queue_url = os.environ["SQS_QUEUE_URL"]
-    bucket = os.environ["S3_BUCKET_NAME"]
-    sqs = boto3.client("sqs", endpoint_url=endpoint)
-    s3 = boto3.client(
-        "s3", endpoint_url=endpoint, config=Config(s3={"addressing_style": "path"})
-    )
-    if command == "work":
-        work(sqs, s3, queue_url, bucket)
+    redis = Redis.from_url(os.environ["REDIS_URL"], decode_responses=True, socket_timeout=5)
+    if args.command == "status":
+        status(redis, args.message_id)
+        return
+    ensure_group(redis)
+    if args.command == "work":
+        work(redis, Path(os.environ["RESULTS_DIR"]))
     else:
-        submit(sqs, s3, queue_url, bucket)
+        submit(redis, args.job_id, args.url, args.fault)
 
 
 if __name__ == "__main__":

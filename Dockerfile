@@ -1,14 +1,10 @@
 # syntax=docker/dockerfile:1
 
-# Стадия 1. base — общая основа: Python и виртуальное окружение поверх node:22-bookworm
-FROM node:22-bookworm AS base
+# Стадия 1. base — Python и виртуальное окружение
+FROM python:3.11-slim-bookworm AS base
 # Отключаем автоочистку apt, чтобы скачанные пакеты оставались в кеше BuildKit
 RUN rm -f /etc/apt/apt.conf.d/docker-clean
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
-    apt-get update \
-    && apt-get install -y --no-install-recommends python3 python3-venv
-RUN python3 -m venv /venv
+RUN python -m venv /venv
 ENV PATH="/venv/bin:$PATH" \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
@@ -38,4 +34,4 @@ COPY --from=browser /ms-playwright /ms-playwright
 WORKDIR /app
 # Код копируется последним: его правка не пересобирает зависимости и браузер
 COPY src/ ./src/
-CMD ["python", "src/worker.py", "work"]
+CMD ["python", "-u", "src/worker.py", "work"]

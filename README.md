@@ -1,42 +1,46 @@
-# Quotes Scraper · Лабораторная работа 2
+# Quotes Scraper · Лабораторная работа 3
 
-Скрапер из ЛР1 собирает цитаты с [Quotes to Scrape](https://quotes.toscrape.com/scroll) через Playwright и Chromium. В ЛР2 задание поступает из SQS, а массив цитат с полями `text`, `author` и `tags` сохраняется в S3. Оба сервиса эмулирует `floci/floci:2.2.0`, ресурсы создаёт Terraform.
+Скрапер на Playwright запускается на Ubuntu 24.04. Redis Streams принимает задания, воркер записывает JSON на диск VM, Nginx отдаёт готовые файлы по HTTP.
 
-## Запуск
+## Требования к управляющей машине
 
-Нужны Docker с Compose v2 и Buildx, GNU Make и доступ к Docker Hub, реестру провайдеров Terraform и сайту с цитатами. На Windows запускайте команды из Git Bash при работающем Docker Desktop в режиме Linux-контейнеров. Terraform запускается в контейнере, AWS CLI для работы не требуется.
+- POSIX-окружение с GNU Make, Python 3.11+ (`venv` и `pip`), OpenSSH и Multipass.
+- На Windows запускайте Make и Ansible из Ubuntu в WSL2. Установите Multipass в Windows и проверьте, что `multipass.exe` доступен из WSL. Храните рабочий каталог на Linux-томе WSL, где SSH-ключи можно ограничить правами `0600`.
+- VM использует 2 vCPU, 4 ГБ RAM и 20 ГБ диска. Интернет нужен для скачивания образа Ubuntu, пакетов и контейнеров, а также для обращения к сайту цитат.
+- Для локального `make ci` нужен Docker CLI с Compose. Рабочий Docker Engine Ansible устанавливает внутри VM из официального репозитория Docker для Ubuntu.
+
+## Демонстрация
 
 ```bash
+make setup
 make provision
 make provision
 make deploy
-make run
-make logs
+make deploy
+make run URL=https://quotes.toscrape.com/scroll
+make verify
+make fault-test
 make destroy
 make destroy
 ```
 
-| Команда | Что происходит |
+| Команда | Результат |
 | --- | --- |
-| `make provision` | Запускает Floci и ждёт его штатный healthcheck. Затем инициализирует Terraform и создаёт бакет `quotes-scraper-results` и очередь `quotes-scraper-jobs`. При повторе ожидается `No changes`. |
-| `make deploy` | Собирает образ и запускает воркер. Имя бакета и URL очереди получает из `terraform output`, настройки передаёт через окружение контейнера. |
-| `make run` | Отправляет одно задание, ждёт до двух минут появления его JSON в S3 и сохраняет проверенную копию в `out/result.json`. Путь к объекту и число цитат выводятся в терминал. |
-| `make logs` | Показывает запись в S3 и удаление сообщения из SQS. Их можно сопоставить по ID сообщения из вывода `make run`. |
-| `make destroy` | Останавливает воркер, удаляет очередь и бакет вместе с объектами через Terraform и завершает работу Compose. Повторный запуск также завершается успешно. |
-| `make build` | Собирает образ скрапера с Python и Chromium. |
-| `make clean` | Удаляет локальную папку `out/`. |
-| `make ci` | Проверяет форматирование, устанавливает провайдер из lock-файла, валидирует конфигурацию и строит план с отдельным пустым состоянием. Ожидаемый план создаёт два ресурса. |
+| `make setup` | Устанавливает зависимости Ansible в `.venv/`, генерирует отдельные SSH-ключи `ubuntu` и `admin` в `.lab/`. |
+| `make provision` | Создаёт VM, ждёт cloud-init, получает её SSH host key через Multipass, генерирует inventory и применяет Ansible. При повторе ожидается `changed=0`, `failed=0`, `unreachable=0`. |
+| `make deploy` | Передаёт исходники и конфигурацию в `/srv/quotes-scraper`, собирает и запускает стек. Повтор при тех же файлах оставляет сервисы без изменений. |
+| `make run URL=…` | Генерирует `job_id`, добавляет одно задание в `jobs` и запоминает ID в `.lab/last-job.json`. Для демонстрации конкретного имени можно добавить `JOB_ID=abc`. |
+| `make verify` | Проверяет JSON последнего задания на диске VM и через Nginx, отсутствие его временного файла и `XPENDING=0`. `make verify JOB_ID=abc` проверяет указанный результат. |
+| `make fault-test` | Вызывает сбой после атомарной записи и перед `XACK`, проверяет pending-запись, перезапускает воркер и проверяет повторную доставку. Исходный файл сохраняет inode и контрольную сумму. |
+| `make destroy` | Удаляет VM вместе с данными и локальную `.lab/`. Повторный запуск безопасен. |
+| `make ci` | Устанавливает коллекции из `requirements.yml`, проверяет YAML, `ansible-lint`, синтаксис playbook-ов с `hosts.example.yml` и `docker compose config`. Эту команду запускает GitHub Actions. |
 
-## Как связаны компоненты
+## Как устроено развёртывание
 
-`make deploy` передаёт воркеру `S3_BUCKET_NAME` и `SQS_QUEUE_URL` из `infra/outputs.tf`. Compose передаёт `AWS_ENDPOINT_URL` и регион. Имя `floci` разрешается внутри сети Compose. Так адрес эмулятора задаётся конфигурацией окружения, а Python-код получает его при запуске.
+Cloud-init добавляет временный SSH-ключ для пользователя `ubuntu` и обеспечивает Python для Ansible. Ansible создаёт `admin` с отдельным ключом и `sudo`, открывает под ним новое соединение и проверяет повышение привилегий. Затем SSH-конфигурация разрешает вход только `admin` по ключу. Handler проверяет `sshd -t` и перечитывает конфигурацию при изменении. SSH сверяет ключ VM с `.lab/known_hosts`. Для доступа к Docker используется `sudo`.
 
-Воркер получает сообщение, собирает цитаты и записывает их в `s3://quotes-scraper-results/quotes/<message-id>.json`. Только после успешного `PutObject` воркер вызывает `DeleteMessage` с `ReceiptHandle`. При ошибке сбора или записи сообщение снова становится доступно по истечении 300 секунд. Повторная доставка того же сообщения использует тот же ключ S3.
+Внутри VM Docker Compose запускает Redis с AOF в именованном томе, воркер и Nginx. Порт Redis доступен внутри сети Compose, снаружи опубликован HTTP-порт `8080`. Каталог `/srv/quotes-scraper/results` смонтирован в Nginx только для чтения. Команда `make run` печатает адрес конкретного JSON.
 
-## Terraform и Git
+Воркер читает поток `jobs` через `XREADGROUP` в группе `scrapers` и забирает зависшие записи через `XAUTOCLAIM`. JSON записывается во временный файл в том же каталоге, затем атомарно переименовывается в `<job_id>.json`. После этого вызывается `XACK`. Повторная доставка с тем же `job_id` использует существующий результат. Тест аварии ограничен одним сгенерированным заданием.
 
-Локальное состояние `infra/terraform.tfstate` связывает ресурсы из HCL с объектами, созданными во Floci. Сам Floci хранит данные в томе Compose. `plan` показывает изменения, а `apply` выполняет их и обновляет состояние. При обычном планировании Terraform сверяет состояние с API эмулятора. Если ресурс изменить вручную, Terraform учтёт обнаруженное расхождение при следующем применении.
-
-В Git входят файлы `*.tf` и `infra/.terraform.lock.hcl` с версией и контрольными суммами провайдера. Кеш `.terraform/`, файлы состояния, реальные учётные данные и `out/` исключены через `.gitignore`. Значения `test` в Compose используются как фиктивные ключи локального эмулятора.
-
-GitHub Actions вызывает `make ci` для pull request и при обновлении `main`. Файлы Terraform можно отформатировать через `make fmt`, а lock-файл обновить при смене провайдера через `make lock`.
+Ключи, SSH host key и сгенерированный inventory хранятся в `.lab/`. Пример inventory для CI находится в `infra/ansible/inventories/hosts.example.yml`.

@@ -1,0 +1,67 @@
+---
+- name: Установить зависимости для apt-репозитория
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - python3-debian
+      - python3-requests
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Определить архитектуру пакетов Ubuntu
+  ansible.builtin.command: dpkg --print-architecture
+  register: docker_engine_arch
+  changed_when: false
+
+- name: Создать каталог ключей apt
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Загрузить открытый ключ Docker
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+  notify: Обновить индексы apt
+
+- name: Подключить официальный репозиторий Docker для Ubuntu 24.04
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: [deb]
+    uris: [https://download.docker.com/linux/ubuntu]
+    suites: [noble]
+    components: [stable]
+    architectures: ["{{ docker_engine_arch.stdout }}"]
+    signed_by: /etc/apt/keyrings/docker.asc
+    state: present
+  notify: Обновить индексы apt
+
+- name: Обновить индексы перед установкой Docker
+  ansible.builtin.meta: flush_handlers
+
+- name: Установить Docker Engine, Buildx и Compose
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin
+    state: present
+
+- name: Включить и запустить Docker
+  ansible.builtin.systemd_service:
+    name: docker.service
+    enabled: true
+    state: started
+
+- name: Проверить группы пользователя admin
+  ansible.builtin.command: id -nG admin
+  register: docker_engine_admin_groups
+  changed_when: false
+  failed_when: "'docker' in docker_engine_admin_groups.stdout.split()"

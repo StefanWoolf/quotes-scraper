@@ -1,0 +1,11 @@
+---
+- name: Проверить конфигурацию перед reload SSH
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+  listen: Перечитать конфигурацию SSH
+
+- name: Перечитать конфигурацию службы SSH
+  ansible.builtin.systemd_service:
+    name: ssh.service
+    state: reloaded
+  listen: Перечитать конфигурацию SSH

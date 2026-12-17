@@ -1,0 +1,59 @@
+---
+- name: Создать каталоги проекта
+  ansible.builtin.file:
+    path: "{{ lab_project_dir }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [src, deploy]
+
+- name: Создать каталог результатов на диске VM
+  ansible.builtin.file:
+    path: "{{ lab_project_dir }}/results"
+    state: directory
+    owner: "10001"
+    group: "10001"
+    mode: "0755"
+
+- name: Передать исходники и конфигурацию приложения
+  ansible.builtin.copy:
+    src: "{{ scraper_source_root }}/{{ item }}"
+    dest: "{{ lab_project_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ scraper_release_files }}"
+  register: scraper_copied
+
+- name: Проверить метку последнего успешного развёртывания
+  ansible.builtin.stat:
+    path: "{{ lab_project_dir }}/.deployed"
+  register: scraper_deployed_stat
+
+- name: Прочитать метку последнего успешного развёртывания
+  ansible.builtin.slurp:
+    src: "{{ lab_project_dir }}/.deployed"
+  register: scraper_deployed
+  when: scraper_deployed_stat.stat.exists
+
+- name: Рассчитать версию приложения из контрольных сумм файлов
+  ansible.builtin.set_fact:
+    scraper_release: "{{ scraper_copied.results | map(attribute='checksum') | join(':') | hash('sha256') }}"
+
+- name: Запланировать обновление при изменении версии
+  ansible.builtin.debug:
+    msg: "Версия {{ scraper_release }}"
+  changed_when: (scraper_deployed.content | default('') | b64decode | trim) != scraper_release
+  notify: Применить версию скрапера
+
+- name: Развернуть изменённую версию до проверки сервисов
+  ansible.builtin.meta: flush_handlers
+
+- name: Проверить, что сервисы запущены
+  community.docker.docker_compose_v2:
+    project_src: "{{ lab_compose_dir }}"
+    pull: missing
+    build: never
+    wait: true
+    wait_timeout: 60

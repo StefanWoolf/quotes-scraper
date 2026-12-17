@@ -12,3 +12,6 @@ crash.*.log
 .env.*
 *.pem
 *.key
+.lab/
+infra/ansible/inventories/lab/
+.ansible/

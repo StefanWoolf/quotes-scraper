@@ -1,0 +1,11 @@
+---
+scraper_source_root: "{{ playbook_dir }}/../../.."
+scraper_release_files:
+  - Dockerfile
+  - .dockerignore
+  - requirements.txt
+  - src/scraper.py
+  - src/worker.py
+  - deploy/compose.yaml
+  - deploy/nginx.conf
+  - deploy/redis.conf

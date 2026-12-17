@@ -1,0 +1,25 @@
+---
+- name: Добавить одно задание в Redis Streams
+  hosts: lab
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Отправить job_id и URL в jobs
+      community.docker.docker_compose_v2_exec:
+        project_src: "{{ lab_compose_dir }}"
+        service: scraper
+        argv: [python, src/worker.py, submit, "{{ lab_job_id }}", "{{ lab_job_url }}"]
+      register: lab_queued
+      changed_when: true
+
+    - name: Сохранить ID задания и сообщения на управляющей машине
+      ansible.builtin.copy:
+        dest: "{{ lab_last_job_file }}"
+        content: "{{ {'job_id': lab_job_id, 'entry_id': lab_queued.stdout | trim} | to_nice_json }}\n"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+    - name: Показать ID задания и адрес результата
+      ansible.builtin.debug:
+        msg: "{{ lab_job_id }} → http://{{ ansible_host }}:{{ lab_http_port }}/results/{{ lab_job_id }}.json"

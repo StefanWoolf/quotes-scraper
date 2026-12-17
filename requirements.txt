@@ -1,2 +1,2 @@
 playwright==1.52.0
-boto3==1.40.45
+redis==5.2.1

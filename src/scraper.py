@@ -34,12 +34,12 @@ def scroll_to_end(page):
         count = page.locator(".quote").count()
 
 
-def scrape():
+def scrape(url=URL):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page()
         page.route("**/*", block_resources)
-        page.goto(URL)
+        page.goto(url)
         page.wait_for_selector(".quote")
         scroll_to_end(page)
 
