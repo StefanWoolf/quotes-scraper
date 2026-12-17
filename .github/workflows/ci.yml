@@ -1,0 +1,52 @@
+---
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: make ci
+
+  vm:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Установить Multipass на тестовой машине
+        run: sudo snap install multipass
+      - name: Проверить подготовку VM и повторный запуск
+        run: |
+          sudo env "PATH=$PATH:/snap/bin" make setup
+          sudo env "PATH=$PATH:/snap/bin" make provision
+          sudo env "PATH=$PATH:/snap/bin" make provision | tee "$RUNNER_TEMP/provision.log"
+          grep -E 'quotes_lab +:.*changed=0 +unreachable=0 +failed=0' "$RUNNER_TEMP/provision.log"
+      - name: Проверить развёртывание, обработку задания и сбой воркера
+        run: |
+          sudo env "PATH=$PATH:/snap/bin" make deploy
+          sudo env "PATH=$PATH:/snap/bin" make deploy | tee "$RUNNER_TEMP/deploy.log"
+          grep -E 'quotes_lab +:.*changed=0 +unreachable=0 +failed=0' "$RUNNER_TEMP/deploy.log"
+          sudo env "PATH=$PATH:/snap/bin" make run JOB_ID=abc
+          sudo env "PATH=$PATH:/snap/bin" make verify
+          sudo env "PATH=$PATH:/snap/bin" make fault-test
+      - name: Проверить удаление и повторное создание VM
+        run: |
+          sudo env "PATH=$PATH:/snap/bin" make destroy
+          sudo env "PATH=$PATH:/snap/bin" make destroy
+          sudo env "PATH=$PATH:/snap/bin" make provision
+      - name: Удалить тестовую VM
+        if: always()
+        run: sudo env "PATH=$PATH:/snap/bin" make destroy

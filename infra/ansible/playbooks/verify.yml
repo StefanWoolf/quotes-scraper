@@ -1,0 +1,8 @@
+---
+- name: Проверить конкретное задание и очередь
+  hosts: lab
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Проверить файл, HTTP и подтверждение Redis
+      ansible.builtin.include_tasks: tasks/verify_result.yml

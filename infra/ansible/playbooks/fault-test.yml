@@ -1,0 +1,112 @@
+---
+- name: Проверить восстановление задания после падения воркера
+  hosts: lab
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Выполнить аварийный сценарий с восстановлением сервиса
+      block:
+        - name: Добавить задание со сбоем перед XACK
+          community.docker.docker_compose_v2_exec:
+            project_src: "{{ lab_compose_dir }}"
+            service: scraper
+            argv: [python, src/worker.py, submit, "{{ lab_job_id }}", "{{ lab_job_url }}", --fault]
+          register: lab_fault_entry
+          changed_when: true
+
+        - name: Дождаться фактического завершения контейнера воркера
+          community.docker.docker_container_info:
+            name: quotes-scraper-scraper-1
+          register: lab_fault_container
+          until:
+            - lab_fault_container.exists
+            - lab_fault_container.container.State.Status == 'exited'
+          retries: 55
+          delay: 2
+
+        - name: Проверить код тестового сбоя воркера
+          ansible.builtin.assert:
+            that: lab_fault_container.container.State.ExitCode == 77
+
+        - name: Проверить PEL отдельным процессом при остановленном воркере
+          community.docker.docker_compose_v2_run:
+            project_src: "{{ lab_compose_dir }}"
+            service: scraper
+            cleanup: true
+            no_deps: true
+            argv:
+              - python
+              - src/worker.py
+              - status
+              - --message-id
+              - "{{ lab_fault_entry.stdout | trim }}"
+          register: lab_fault_pending
+          changed_when: false
+
+        - name: Подтвердить pending именно для упавшего задания
+          ansible.builtin.assert:
+            that:
+              - (lab_fault_pending.stdout | from_json).entry_pending
+              - (lab_fault_pending.stdout | from_json).pending == 1
+            success_msg: "Воркер завершился с кодом 77, задание осталось в XPENDING."
+
+        - name: Зафиксировать исходный JSON до перезапуска
+          ansible.builtin.stat:
+            path: "{{ lab_project_dir }}/results/{{ lab_job_id }}.json"
+            checksum_algorithm: sha256
+          register: lab_fault_original
+
+        - name: Проверить наличие результата перед XACK
+          ansible.builtin.assert:
+            that:
+              - lab_fault_original.stat.isreg | default(false)
+              - lab_fault_original.stat.size > 0
+
+        - name: Перезапустить остановленный воркер
+          community.docker.docker_compose_v2:
+            project_src: "{{ lab_compose_dir }}"
+            services: [scraper]
+            build: never
+            wait: true
+            wait_timeout: 60
+
+        - name: Проверить восстановленное сообщение
+          ansible.builtin.include_tasks: tasks/verify_result.yml
+          vars:
+            lab_entry_id: "{{ lab_fault_entry.stdout | trim }}"
+
+        - name: Повторно отправить то же задание с тем же job_id
+          community.docker.docker_compose_v2_exec:
+            project_src: "{{ lab_compose_dir }}"
+            service: scraper
+            argv: [python, src/worker.py, submit, "{{ lab_job_id }}", "{{ lab_job_url }}"]
+          register: lab_fault_duplicate
+          changed_when: true
+
+        - name: Дождаться подтверждения повторной доставки
+          ansible.builtin.include_tasks: tasks/verify_result.yml
+          vars:
+            lab_entry_id: "{{ lab_fault_duplicate.stdout | trim }}"
+
+        - name: Проверить количество файлов этого задания
+          ansible.builtin.find:
+            paths: "{{ lab_project_dir }}/results"
+            patterns: "{{ lab_job_id }}*.json"
+            file_type: file
+          register: lab_fault_files
+
+        - name: Подтвердить, что повторная доставка сохранила первый файл
+          ansible.builtin.assert:
+            that:
+              - lab_fault_files.matched == 1
+              - lab_result_file.stat.checksum == lab_fault_original.stat.checksum
+              - lab_result_file.stat.inode == lab_fault_original.stat.inode
+            success_msg: "XPENDING=0, после повтора остался тот же файл с той же контрольной суммой."
+      always:
+        - name: Оставить воркер запущенным после теста
+          community.docker.docker_compose_v2:
+            project_src: "{{ lab_compose_dir }}"
+            services: [scraper]
+            build: never
+            wait: true
+            wait_timeout: 60

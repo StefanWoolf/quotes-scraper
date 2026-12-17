@@ -1,0 +1,22 @@
+---
+- name: Проверить текущий вход под admin
+  hosts: lab
+  gather_facts: false
+  tasks:
+    - name: Проверить соединение по ключу admin
+      ansible.builtin.ping:
+      register: lab_admin_probe
+      ignore_unreachable: true
+
+- name: Создать admin через временный вход
+  hosts: lab
+  gather_facts: false
+  become: true
+  vars:
+    ansible_user: ubuntu
+    ansible_ssh_private_key_file: "{{ lab_bootstrap_key_file }}"
+  tasks:
+    - name: Создать учётную запись при первом подключении
+      ansible.builtin.include_role:
+        name: bootstrap
+      when: lab_admin_probe.unreachable | default(false)

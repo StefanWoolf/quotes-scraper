@@ -1,0 +1,13 @@
+.git
+.github
+.venv
+out
+results
+**/__pycache__
+infra
+.lab
+.ansible
+.env
+.env.*
+**/*.pem
+**/*.key

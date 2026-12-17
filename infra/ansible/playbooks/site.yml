@@ -1,0 +1,33 @@
+---
+- name: Подготовить постоянную учётную запись
+  ansible.builtin.import_playbook: bootstrap.yml
+
+- name: Настроить сервер Ubuntu
+  hosts: lab
+  gather_facts: false
+  become: true
+  pre_tasks:
+    - name: Сбросить SSH-соединение перед проверкой admin
+      ansible.builtin.meta: reset_connection
+
+    - name: Дождаться нового SSH-соединения admin
+      ansible.builtin.wait_for_connection:
+        timeout: 35
+
+    - name: Проверить имя пользователя SSH
+      become: false
+      ansible.builtin.command: id -un
+      register: lab_ssh_login
+      changed_when: false
+      failed_when: lab_ssh_login.stdout != 'admin'
+
+    - name: Проверить sudo пользователя admin
+      ansible.builtin.command: id -u
+      register: lab_sudo_uid
+      changed_when: false
+      failed_when: lab_sudo_uid.stdout != '0'
+
+  roles:
+    - bootstrap
+    - ssh_hardening
+    - docker_engine

@@ -1,0 +1,44 @@
+---
+- name: Разрешить вход только admin по открытому ключу
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-quotes-lab.conf
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      AuthenticationMethods publickey
+      AllowUsers admin
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Перечитать конфигурацию SSH
+
+- name: Применить изменения SSH до продолжения
+  ansible.builtin.meta: flush_handlers
+
+- name: Проверить полную конфигурацию sshd
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+
+- name: Прочитать фактические параметры sshd
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: ssh_hardening_effective
+  changed_when: false
+
+- name: Проверить запрет временного и парольного входа
+  ansible.builtin.assert:
+    that:
+      - "'permitrootlogin no' in ssh_hardening_effective.stdout_lines"
+      - "'passwordauthentication no' in ssh_hardening_effective.stdout_lines"
+      - "'kbdinteractiveauthentication no' in ssh_hardening_effective.stdout_lines"
+      - "'authenticationmethods publickey' in ssh_hardening_effective.stdout_lines"
+      - ssh_hardening_effective.stdout_lines | select('match', '^allowusers ') | list == ['allowusers admin']
+
+- name: Сбросить соединение после применения SSH-политики
+  ansible.builtin.meta: reset_connection
+
+- name: Подтвердить вход admin после применения SSH-политики
+  ansible.builtin.wait_for_connection:
+    timeout: 35

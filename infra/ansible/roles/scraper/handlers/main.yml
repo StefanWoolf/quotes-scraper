@@ -1,0 +1,19 @@
+---
+- name: Собрать образ и применить Compose-конфигурацию
+  community.docker.docker_compose_v2:
+    project_src: "{{ lab_compose_dir }}"
+    pull: missing
+    build: always
+    recreate: always
+    wait: true
+    wait_timeout: 60
+  listen: Применить версию скрапера
+
+- name: Записать метку успешно развёрнутой версии
+  ansible.builtin.copy:
+    dest: "{{ lab_project_dir }}/.deployed"
+    content: "{{ scraper_release }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  listen: Применить версию скрапера

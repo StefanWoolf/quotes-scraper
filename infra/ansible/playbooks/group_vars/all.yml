@@ -1,0 +1,4 @@
+---
+lab_project_dir: /srv/quotes-scraper
+lab_compose_dir: "{{ lab_project_dir }}/deploy"
+lab_http_port: 8080

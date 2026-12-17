@@ -1,0 +1,57 @@
+---
+- name: Дождаться JSON через опубликованный HTTP-порт Nginx
+  ansible.builtin.uri:
+    url: "http://{{ lab_verify_http_host }}:{{ lab_http_port }}/results/{{ lab_job_id }}.json"
+    return_content: true
+    use_proxy: false
+    timeout: 3
+  vars:
+    lab_verify_http_host: "{{ '127.0.0.1' if lab_ssh_windows_proxy | default(false) else ansible_host }}"
+  delegate_to: "{{ inventory_hostname if lab_ssh_windows_proxy | default(false) else 'localhost' }}"
+  become: false
+  register: lab_http_result
+  until: lab_http_result.status == 200
+  retries: 40
+  delay: 3
+
+- name: Проверить размер и контрольную сумму файла на сервере
+  ansible.builtin.stat:
+    path: "{{ lab_project_dir }}/results/{{ lab_job_id }}.json"
+    checksum_algorithm: sha256
+  register: lab_result_file
+
+- name: Проверить отсутствие временного файла этого задания
+  ansible.builtin.stat:
+    path: "{{ lab_project_dir }}/results/.{{ lab_job_id }}.tmp"
+    get_checksum: false
+  register: lab_result_temporary
+
+- name: Подтвердить валидный непустой JSON и совпадение HTTP с файлом
+  ansible.builtin.assert:
+    that:
+      - lab_result_file.stat.isreg | default(false)
+      - lab_result_file.stat.size > 0
+      - (lab_http_result.content | from_json | type_debug) == 'list'
+      - (lab_http_result.content | from_json | length) > 0
+      - lab_result_file.stat.checksum == (lab_http_result.content | hash('sha256'))
+      - not lab_result_temporary.stat.exists
+
+- name: Дождаться обработки сообщения и пустого XPENDING
+  community.docker.docker_compose_v2_exec:
+    project_src: "{{ lab_compose_dir }}"
+    service: scraper
+    argv: >-
+      {{ ['python', 'src/worker.py', 'status']
+         + (['--message-id', lab_entry_id] if lab_entry_id | default('') else []) }}
+  register: lab_pending
+  changed_when: false
+  until:
+    - lab_pending is succeeded
+    - (lab_pending.stdout | from_json).pending == 0
+    - not (lab_entry_id | default('')) or (lab_pending.stdout | from_json).delivered
+  retries: 20
+  delay: 2
+
+- name: Показать подтверждённый результат
+  ansible.builtin.debug:
+    msg: "HTTP 200, {{ lab_http_result.content | from_json | length }} цитат, XPENDING=0, job_id={{ lab_job_id }}"
