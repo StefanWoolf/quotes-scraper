@@ -1,0 +1,39 @@
+services:
+  floci:
+    image: floci/floci:2.2.0
+    environment:
+      FLOCI_HOSTNAME: floci
+      FLOCI_STORAGE_MODE: persistent
+    volumes:
+      - floci-data:/app/data
+
+  terraform:
+    image: hashicorp/terraform:1.13.5
+    profiles: [tools]
+    entrypoint: ["terraform", "-chdir=/infra"]
+    environment:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_EC2_METADATA_DISABLED: "true"
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_aws_endpoint_url: http://floci:4566
+    volumes:
+      - ./infra:/infra
+
+  scraper:
+    image: quotes-scraper
+    init: true
+    depends_on:
+      floci:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_ENDPOINT_URL: http://floci:4566
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-}
+      SQS_QUEUE_URL: ${SQS_QUEUE_URL:-}
+
+volumes:
+  floci-data:

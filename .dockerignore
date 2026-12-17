@@ -1,0 +1,10 @@
+.git
+.github
+.venv
+out
+**/__pycache__
+infra
+.env
+.env.*
+**/*.pem
+**/*.key
