@@ -2,7 +2,7 @@
 .github
 .venv
 out
-__pycache__
+**/__pycache__
 infra
 .env
 .env.*

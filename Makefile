@@ -30,7 +30,7 @@ run:
 	trap 'rm -f "$$result"' EXIT; \
 	$(COMPOSE) exec -T scraper python src/worker.py submit > "$$result"; \
 	mv -f "$$result" out/result.json; \
-	echo "Копия результата: out/result.json"
+	printf 'Result saved to %s\n' out/result.json
 
 clean:
 	rm -rf out
@@ -49,10 +49,14 @@ destroy:
 	$(COMPOSE) down --volumes
 
 ci:
-	$(TF) fmt -check -diff
-	$(TF) init -input=false -lockfile=readonly
-	$(TF) validate
-	$(TF) plan -input=false -refresh=false -state=/tmp/ci.tfstate
+	$(COMPOSE) run --rm -T --no-deps --entrypoint /bin/sh terraform -ec '\
+		mkdir /tmp/ci; \
+		cp /infra/*.tf /infra/.terraform.lock.hcl /tmp/ci/; \
+		cd /tmp/ci; \
+		terraform fmt -check -diff; \
+		terraform init -input=false -lockfile=readonly; \
+		terraform validate; \
+		terraform plan -input=false -refresh=false'
 
 fmt:
 	$(TF) fmt
