@@ -19,6 +19,7 @@ LAST_JOB = LAB / "last-job.json"
 PLAYBOOKS = ROOT / "infra" / "ansible" / "playbooks"
 JOB_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 DEFAULT_URL = "https://quotes.toscrape.com/scroll"
+LAUNCH_TIMEOUT = 1800
 
 
 def multipass(*args, capture=False, input_text=None, timeout=300):
@@ -97,8 +98,9 @@ def provision():
         VM_FILE.write_text(name + "\n", encoding="utf-8")
         multipass(
             "launch", "24.04", "--name", name, "--cpus", "2", "--memory", "4G",
-            "--disk", "20G", "--cloud-init", "-", "--timeout", "240",
+            "--disk", "20G", "--cloud-init", "-", "--timeout", str(LAUNCH_TIMEOUT),
             input_text=cloud_init.replace("BOOTSTRAP_PUBLIC_KEY", key),
+            timeout=LAUNCH_TIMEOUT + 60,
         )
     elif instance["state"] != "Running":
         multipass("start", name)

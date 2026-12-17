@@ -34,7 +34,6 @@
             service: scraper
             cleanup: true
             no_deps: true
-            interactive: false
             argv:
               - python
               - src/worker.py

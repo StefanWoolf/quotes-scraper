@@ -4,7 +4,7 @@
 
 ## Требования к управляющей машине
 
-- POSIX-окружение с GNU Make, Python 3.11+ (`venv` и `pip`), OpenSSH и Multipass.
+- POSIX-окружение с GNU Make, Python 3.11–3.13 (`venv` и `pip`), OpenSSH и Multipass.
 - На Windows запускайте Make и Ansible из Ubuntu в WSL2. Установите Multipass в Windows и проверьте, что `multipass.exe` доступен из WSL. Храните рабочий каталог на Linux-томе WSL, где SSH-ключи можно ограничить правами `0600`.
 - VM использует 2 vCPU, 4 ГБ RAM и 20 ГБ диска. Интернет нужен для скачивания образа Ubuntu, пакетов и контейнеров, а также для обращения к сайту цитат.
 - Для локального `make ci` нужен Docker CLI с Compose. Рабочий Docker Engine Ansible устанавливает внутри VM из официального репозитория Docker для Ubuntu.
@@ -44,3 +44,5 @@ Cloud-init добавляет временный SSH-ключ для польз�
 Воркер читает поток `jobs` через `XREADGROUP` в группе `scrapers` и забирает зависшие записи через `XAUTOCLAIM`. JSON записывается во временный файл в том же каталоге, затем атомарно переименовывается в `<job_id>.json`. После этого вызывается `XACK`. Повторная доставка с тем же `job_id` использует существующий результат. Тест аварии ограничен одним сгенерированным заданием.
 
 Ключи, SSH host key и сгенерированный inventory хранятся в `.lab/`. Пример inventory для CI находится в `infra/ansible/inventories/hosts.example.yml`.
+
+В pull request GitHub Actions также запускает команды демонстрации на отдельной VM. Проверка включает два запуска `provision` и `deploy`, обработку задания `abc`, аварийный сценарий и создание VM заново после `destroy`.
