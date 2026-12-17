@@ -1,67 +1,42 @@
-# quotes-scraper
+# Quotes Scraper · Лабораторная работа 2
 
-Скрапер на Python + Playwright. Открывает в Chromium страницу
-https://quotes.toscrape.com/scroll (цитаты подгружаются JS при прокрутке),
-собирает все цитаты (текст, автор, теги) и сохраняет их в `out/result.json`.
+Скрапер из ЛР1 собирает цитаты с [Quotes to Scrape](https://quotes.toscrape.com/scroll) через Playwright и Chromium. В ЛР2 задание поступает из SQS, а массив цитат с полями `text`, `author` и `tags` сохраняется в S3. Оба сервиса эмулирует `floci/floci:2.2.0`, ресурсы создаёт Terraform.
 
-Приложение упаковано в Docker-образ вместе с браузером и всеми системными библиотеками.
+## Запуск
 
-## Структура
-
-```
-├─ Dockerfile                 # multistage-сборка образа
-├─ Makefile                   # единственная точка входа: build, run, clean, ci
-├─ requirements.txt           # Python-зависимости
-├─ src/scraper.py             # код скрапера
-├─ out/                       # результат (не коммитится)
-└─ .github/workflows/ci.yml   # CI: вызывает make ci
-```
-
-## Локальное окружение для разработки
-
-Нужен Python 3.11+.
+Нужны Docker с Compose v2 и Buildx, GNU Make и доступ к Docker Hub, реестру провайдеров Terraform и сайту с цитатами. На Windows запускайте команды из Git Bash при работающем Docker Desktop в режиме Linux-контейнеров. Terraform запускается в контейнере, AWS CLI для работы не требуется.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-playwright install --only-shell chromium
-python src/scraper.py
+make provision
+make provision
+make deploy
+make run
+make logs
+make destroy
+make destroy
 ```
 
-Результат появится в `out/result.json`.
+| Команда | Что происходит |
+| --- | --- |
+| `make provision` | Запускает Floci и ждёт его штатный healthcheck. Затем инициализирует Terraform и создаёт бакет `quotes-scraper-results` и очередь `quotes-scraper-jobs`. При повторе ожидается `No changes`. |
+| `make deploy` | Собирает образ и запускает воркер. Имя бакета и URL очереди получает из `terraform output`, настройки передаёт через окружение контейнера. |
+| `make run` | Отправляет одно задание, ждёт до двух минут появления его JSON в S3 и сохраняет проверенную копию в `out/result.json`. Путь к объекту и число цитат выводятся в терминал. |
+| `make logs` | Показывает запись в S3 и удаление сообщения из SQS. Их можно сопоставить по ID сообщения из вывода `make run`. |
+| `make destroy` | Останавливает воркер, удаляет очередь и бакет вместе с объектами через Terraform и завершает работу Compose. Повторный запуск также завершается успешно. |
+| `make build` | Собирает образ скрапера с Python и Chromium. |
+| `make clean` | Удаляет локальную папку `out/`. |
+| `make ci` | Проверяет форматирование, устанавливает провайдер из lock-файла, валидирует конфигурацию и строит план с отдельным пустым состоянием. Ожидаемый план создаёт два ресурса. |
 
-## Продакшн-образ
+## Как связаны компоненты
 
-Нужны Docker и GNU make. На Windows команды `make` запускаются из Git Bash.
+`make deploy` передаёт воркеру `S3_BUCKET_NAME` и `SQS_QUEUE_URL` из `infra/outputs.tf`. Compose передаёт `AWS_ENDPOINT_URL` и регион. Имя `floci` разрешается внутри сети Compose. Так адрес эмулятора задаётся конфигурацией окружения, а Python-код получает его при запуске.
 
-| Команда      | Что делает                                                  |
-|--------------|-------------------------------------------------------------|
-| `make build` | собирает образ `quotes-scraper`                             |
-| `make run`   | собирает образ (из кеша) и запускает скрапер, результат — в `out/result.json` |
-| `make clean` | удаляет образ и папку `out/`                                |
-| `make ci`    | `run` + проверка, что `out/result.json` не пустой           |
+Воркер получает сообщение, собирает цитаты и записывает их в `s3://quotes-scraper-results/quotes/<message-id>.json`. Только после успешного `PutObject` воркер вызывает `DeleteMessage` с `ReceiptHandle`. При ошибке сбора или записи сообщение снова становится доступно по истечении 300 секунд. Повторная доставка того же сообщения использует тот же ключ S3.
 
-### Стадии Dockerfile
+## Terraform и Git
 
-1. `base` — `node:22-bookworm` + Python и виртуальное окружение `/venv`.
-2. `deps` — установка Python-зависимостей из `requirements.txt`.
-3. `browser` — скачивание headless-версии Chromium (`--only-shell`) в `/ms-playwright`.
-4. `final` — итоговый образ: берёт `/venv` из `deps`, ставит системные библиотеки
-   для Chromium, берёт браузер из `browser` и в самом конце копирует код.
+Локальное состояние `infra/terraform.tfstate` связывает ресурсы из HCL с объектами, созданными во Floci. Сам Floci хранит данные в томе Compose. `plan` показывает изменения, а `apply` выполняет их и обновляет состояние. При обычном планировании Terraform сверяет состояние с API эмулятора. Если ресурс изменить вручную, Terraform учтёт обнаруженное расхождение при следующем применении.
 
-Стадии `deps` и `browser` не зависят друг от друга, поэтому BuildKit собирает их параллельно.
-Код копируется последним шагом, поэтому правка кода не пересобирает ни зависимости, ни браузер.
-`make clean` удаляет только образ, а кеш сборки BuildKit остаётся — повторный `make build`
-берёт слой с браузером из кеша и не качает его заново.
+В Git входят файлы `*.tf` и `infra/.terraform.lock.hcl` с версией и контрольными суммами провайдера. Кеш `.terraform/`, файлы состояния, реальные учётные данные и `out/` исключены через `.gitignore`. Значения `test` в Compose используются как фиктивные ключи локального эмулятора.
 
-### Ускорение сборки
-
-- Скачивания apt и pip хранятся в кеше BuildKit (`RUN --mount=type=cache`): при смене
-  `requirements.txt` пакеты не скачиваются повторно.
-- В CI кеш слоёв хранится в GitHub Actions: `make ci` получает
-  `BUILD_FLAGS="--load --cache-from type=gha --cache-to type=gha,mode=max"`,
-  поэтому браузер не скачивается при каждом запуске.
-
-Результат достаётся из контейнера через bind mount: папка `out/` хоста
-монтируется в `/app/out` контейнера.
+GitHub Actions вызывает `make ci` для pull request и при обновлении `main`. Файлы Terraform можно отформатировать через `make fmt`, а lock-файл обновить при смене провайдера через `make lock`.

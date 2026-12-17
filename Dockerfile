@@ -38,4 +38,4 @@ COPY --from=browser /ms-playwright /ms-playwright
 WORKDIR /app
 # Код копируется последним: его правка не пересобирает зависимости и браузер
 COPY src/ ./src/
-CMD ["python", "src/scraper.py"]
+CMD ["python", "src/worker.py", "work"]
