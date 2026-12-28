@@ -8,7 +8,8 @@ const url = failure
 const signal = AbortSignal.timeout(105000);
 async function call(path, options) {
   const r = await fetch(new URL(path, base), { signal, ...options });
-  assert.equal(r.status, options ? 202 : 200, await (r.ok ? "" : r.text()));
+  if (!r.ok) throw Error(path + " HTTP " + r.status + " " + (await r.text()));
+  assert.equal(r.status, options?.method === "POST" ? 202 : 200);
   return r.json();
 }
 const { job_id } = await call("/jobs", {
@@ -18,7 +19,7 @@ const { job_id } = await call("/jobs", {
 });
 assert.match(job_id, /^[a-f0-9-]{36}$/);
 const path = "/jobs/" + job_id;
-console.log(base + path);
+console.log(new URL(path, base).href);
 while (true) {
   const job = await call(path);
   console.log(job.status, job.error || "");

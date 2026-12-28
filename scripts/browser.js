@@ -13,9 +13,9 @@ try {
     await page.goto(process.env.BASE_URL || "http://127.0.0.1:8787");
     const input = page.locator("input");
     await input.fill("https://quotes.toscrape.com/page/999/");
-    await page.locator(".start").click();
+    await page.getByRole("button").click();
     await page.getByText(/нет цитат/).waitFor({ timeout: 110000 });
-    await page.getByText("Страница 2", { exact: true }).click();
+    await input.fill("https://quotes.toscrape.com/page/2/");
     await page.getByText("Повторить").click();
     await page.locator("figure").first().waitFor({ timeout: 110000 });
     assert.equal(await page.locator("figure").count(), 10);

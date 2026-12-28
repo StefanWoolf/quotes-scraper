@@ -1,15 +1,7 @@
 {
   "name": "quotes-scraper",
   "version": "1.0.0",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/StefanWoolf/quotes-scraper.git"
-  },
   "type": "module",
-  "bugs": {
-    "url": "https://github.com/StefanWoolf/quotes-scraper/issues"
-  },
-  "homepage": "https://github.com/StefanWoolf/quotes-scraper#readme",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "esbuild": "^0.28.2",

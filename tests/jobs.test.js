@@ -71,6 +71,8 @@ test("invalid inputs and cross-origin posts never reach the queue", async () => 
   for (const input of [
     "foo",
     "http://localhost",
+    "https://quotes.toscrape.com/scroll?admin=true",
+    "https://example.com@quotes.toscrape.com/",
     "https://quotes.toscrape.com.example/",
     "https://quotes.toscrape.com:123/",
   ])
@@ -108,7 +110,16 @@ test("scroll paginates, single page stops, empty pages fail", async () => {
     1,
   );
   await assert.rejects(
-    scrape(url, async () => Response.json({ quotes: [] })),
+    scrape(url, async () => Response.json({ quotes: [], has_next: false })),
     /нет цитат/,
+  );
+});
+test("scroll fails if the source omits the pagination flag", async () => {
+  const page = {
+    quotes: [{ text: "quote", author: { name: "Alice" }, tags: [] }],
+  };
+  await assert.rejects(
+    scrape(url, async () => Response.json(page)),
+    /формат ответа/,
   );
 });
