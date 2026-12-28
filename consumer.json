@@ -1,0 +1,25 @@
+{
+  "name": "quotes-lab4-consumer",
+  "main": "src/consumer.js",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "quotes-lab4",
+      "database_id": "00000000-0000-0000-0000-000000000004"
+    }
+  ],
+  "queues": {
+    "consumers": [
+      {
+        "queue": "quotes-lab4-tasks",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 3,
+        "retry_delay": 3,
+        "dead_letter_queue": "quotes-lab4-dead"
+      }
+    ]
+  }
+}
