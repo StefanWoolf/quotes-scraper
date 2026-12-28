@@ -1,16 +1,4 @@
-// Original 24-pixel desktop icons.
 const icons = {
-  pc: (
-    <>
-      <path d="M3 1h17v15h-5v1h6v5H2v-5h6v-1H3z" fill="#ccc" stroke="black" />
-      <path fill="white" d="M3 1h17v1H4v13H3zM2 17h19v1H2z" />
-      <path fill="#777" d="M19 2h1v14H4v-1h15zM8 16h7v1H8zM3 21h18v1H3z" />
-      <path fill="#001044" d="M5 3h13v10H5zM13 19h5v1h-5z" />
-      <path fill="#008fc7" d="M6 4h11v8H6z" />
-      <path fill="#58e8ff" d="M6 4h8L6 11zM4 19h3v1H4z" />
-      <path fill="lime" d="M19 19h1v1h-1z" />
-    </>
-  ),
   folder: (
     <>
       <path d="M1 6h2V4h7v2h10v14H1z" fill="#e1a100" stroke="#382200" />
