@@ -13,7 +13,7 @@ try {
     await page.goto(process.env.BASE_URL || "http://127.0.0.1:8787");
     const input = page.locator("input");
     await input.fill("https://quotes.toscrape.com/page/999/");
-    await page.getByRole("button").click();
+    await page.getByRole("button", { name: "Собрать цитаты" }).click();
     await page.getByText(/нет цитат/).waitFor({ timeout: 110000 });
     await input.fill("https://quotes.toscrape.com/page/2/");
     await page.getByText("Повторить").click();

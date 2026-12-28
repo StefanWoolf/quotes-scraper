@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { icon } from "./icons.jsx";
+import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import "./app.css";
 
@@ -20,6 +21,15 @@ async function request(path, signal, options) {
 }
 
 function App() {
+  const [hidden, hide] = useState(false);
+  const [full, maximize] = useState(false);
+  const [clock, tick] = useState(new Date());
+  const help = useRef(null);
+  const form = useRef(null);
+  useEffect(() => {
+    const timer = setInterval(() => tick(new Date()), 10000);
+    return () => clearInterval(timer);
+  }, []);
   const [job, setJob] = useState({ status: "idle" });
   const { status, id, error, quotes = [] } = job;
   const busy = ["sending", "queued", "running"].includes(status);
@@ -65,69 +75,166 @@ function App() {
     }
   }
 
+  const repo =
+    "https://github.com/StefanWoolf/quotes-scraper/tree/feat/cloud-async-service";
+  const links = (
+    <>
+      <button onClick={() => hide(false)}>{icon("pc")}Черемша.EXE</button>
+      <a href={repo} target="_blank" rel="noreferrer">
+        {icon("folder")}GitHub
+      </a>
+      <button onClick={() => help.current.showModal()}>
+        {icon("help")}Справка
+      </button>
+    </>
+  );
   return (
     <>
-      <header>
-        <strong>Черемша.EXE</strong>
-        <a href="https://github.com/StefanWoolf/quotes-scraper/tree/feat/cloud-async-service">
-          GitHub ↗
-        </a>
-      </header>
-      <main>
-        <aside>
-          <form onSubmit={submit}>
-            <h1>Сбор цитат</h1>
-            <label htmlFor="url">Адрес страницы</label>
-            <input
-              id="url"
-              name="url"
-              type="url"
-              required
-              disabled={busy}
-              defaultValue="https://quotes.toscrape.com/scroll"
-            />
-            <small>
-              На quotes.toscrape.com путь /scroll собирает все цитаты, а
-              /page/2/ — только вторую страницу.
-            </small>
-            <button disabled={busy}>
-              {busy ? "Выполняется…" : error ? "Повторить" : "Собрать цитаты"}
-            </button>
-          </form>
-          <section aria-live="polite" className={status}>
-            <b>{labels[status]}</b> {id && <code>{status}</code>}
-            {error && <p role="alert">{error}</p>}
-            {id && (
-              <small>
-                ID задания
-                <br />
-                {id}
-              </small>
-            )}
-          </section>
-        </aside>
-        <article>
-          <h2>Результат {quotes.length > 0 && <em>{quotes.length}</em>}</h2>
+      <div className="desktop shortcuts">{links}</div>
+      <main hidden={hidden} className={full ? "full" : ""}>
+        <header>
+          <strong>Черемша.EXE</strong>
+          <button title="Свернуть" onClick={() => hide(true)}>
+            _
+          </button>
+          <button
+            title={full ? "Восстановить" : "Развернуть"}
+            onClick={() => maximize(!full)}
+          >
+            {full ? "❐" : "□"}
+          </button>
+          <button
+            title="Закрыть"
+            onClick={() => {
+              if (!busy) {
+                form.current.reset();
+                setJob({ status: "idle" });
+              }
+              hide(true);
+            }}
+          >
+            ×
+          </button>
+        </header>
+        <nav>
+          <button
+            onClick={() => {
+              form.current.elements.url.focus();
+              form.current.elements.url.select();
+            }}
+            disabled={busy}
+          >
+            <u>А</u>дрес
+          </button>
+          <a href={repo} target="_blank" rel="noreferrer">
+            <u>G</u>itHub
+          </a>
+          <button onClick={() => help.current.showModal()}>
+            <u>С</u>правка
+          </button>
+        </nav>
+        <form onSubmit={submit} ref={form}>
+          <label htmlFor="url">Адрес страницы</label>
+          <input
+            id="url"
+            name="url"
+            type="url"
+            required
+            disabled={busy}
+            defaultValue="https://quotes.toscrape.com/scroll"
+          />
+          <button disabled={busy}>
+            {busy ? "Выполняется…" : error ? "Повторить" : "Собрать цитаты"}
+          </button>
+        </form>
+        <article key={id || status}>
+          <h2>
+            <span>№</span>
+            <span>Цитата</span>
+            <span>Автор</span>
+          </h2>
           {!quotes.length && (
-            <p className="empty">
-              {busy
-                ? "Цитаты появятся автоматически."
-                : error
-                  ? "Не удалось получить цитаты."
-                  : "Нажмите «Собрать цитаты», чтобы увидеть результат."}
-            </p>
+            <div className="empty">
+              {busy ? (
+                <progress aria-label="Обработка" />
+              ) : (
+                icon(error ? "help" : "folder")
+              )}
+              <b>
+                {busy
+                  ? labels[status]
+                  : error
+                    ? "Ошибка сбора"
+                    : "Папка цитат пуста"}
+              </b>
+              {error ? (
+                <span role="alert">{error}</span>
+              ) : busy ? (
+                "Результат появится автоматически."
+              ) : (
+                "Укажите адрес и нажмите «Собрать цитаты»."
+              )}
+            </div>
           )}
           {quotes.map((q, i) => (
             <figure key={i}>
-              <blockquote>{q.text}</blockquote>
+              <span>{i + 1}</span>
+              <div>
+                <blockquote>{q.text}</blockquote>
+                <footer>{q.tags.map((t) => "#" + t).join(" ")}</footer>
+              </div>
               <figcaption>{q.author}</figcaption>
-              <footer>{q.tags.map((t) => "#" + t).join(" ")}</footer>
             </figure>
           ))}
         </article>
+        <section aria-live="polite" className={status}>
+          <span>
+            {labels[status]} {id && "· " + status}
+          </span>
+          {id && <code>ID: {id}</code>}
+          <span>Цитат: {quotes.length}</span>
+        </section>
       </main>
+      <div className="bar">
+        <button popoverTarget="start">{icon("pc")}Пуск</button>
+        <button
+          className={hidden ? "" : "pressed"}
+          onClick={() => hide(!hidden)}
+        >
+          Черемша.EXE
+        </button>
+        <time>
+          {clock.toLocaleTimeString("ru-RU", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+        </time>
+      </div>
+      <div
+        id="start"
+        className="shortcuts"
+        popover="auto"
+        onClick={(e) => e.currentTarget.hidePopover()}
+      >
+        {links}
+      </div>
+      <dialog ref={help}>
+        <header>
+          <strong>Справка — Черемша.EXE</strong>
+          <button title="Закрыть" onClick={() => help.current.close()}>
+            ×
+          </button>
+        </header>
+        <p>
+          Введите адрес страницы на quotes.toscrape.com и нажмите «Собрать
+          цитаты».
+        </p>
+        <p>
+          Путь /scroll собирает все цитаты, а /page/2/ — только вторую страницу.
+        </p>
+        <p>Окно можно свернуть. Сбор продолжится, пока открыта вкладка.</p>
+      </dialog>
     </>
   );
 }
-
 createRoot(document.getElementById("root")).render(<App />);
