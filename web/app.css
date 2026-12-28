@@ -22,18 +22,6 @@ strong {
   font-size: 21px;
   letter-spacing: -0.7px;
 }
-strong span {
-  vertical-align: middle;
-  display: inline-block;
-  background: #126659;
-  color: white;
-  font: bold 40px/46px Georgia;
-  text-align: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  margin-right: 6px;
-}
 a {
   color: #31544e;
   text-decoration: none;

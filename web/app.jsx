@@ -73,9 +73,7 @@ function App() {
   return (
     <>
       <header>
-        <strong>
-          <span>”</span> Цитатник
-        </strong>
+        <strong>Черемша.EXE</strong>
         <a href="https://github.com/StefanWoolf/quotes-scraper/tree/feat/cloud-async-service">
           GitHub ↗
         </a>

@@ -1,6 +1,6 @@
 # ЛР4 · Асинхронный сбор цитат
 
-[Открыть Цитатник](https://quotes-lab4-api.quotes-scraper.workers.dev/) · [Статус примера](https://quotes-lab4-api.quotes-scraper.workers.dev/jobs/aa3ebca0-f389-4e5a-b588-2c58dc748d19) · [Результат](https://quotes-lab4-api.quotes-scraper.workers.dev/jobs/aa3ebca0-f389-4e5a-b588-2c58dc748d19/result) · [Выбор платформы и диаграмма](docs/adr/0001-cloud-platform.md)
+[Открыть Черемша.EXE](https://quotes-lab4-api.quotes-scraper.workers.dev/) · [Статус примера](https://quotes-lab4-api.quotes-scraper.workers.dev/jobs/aa3ebca0-f389-4e5a-b588-2c58dc748d19) · [Результат](https://quotes-lab4-api.quotes-scraper.workers.dev/jobs/aa3ebca0-f389-4e5a-b588-2c58dc748d19/result) · [Выбор платформы и диаграмма](docs/adr/0001-cloud-platform.md)
 
 Ветка `feat/cloud-async-service`. Публичный API и React работают на одном адресе HTTPS. Ключи клиенту не нужны.
 
