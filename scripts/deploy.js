@@ -14,6 +14,10 @@ function wrangler(...args) {
 }
 
 const api = JSON.parse(readFileSync("api.json", "utf8"));
+if (process.env.CUSTOM_DOMAIN) {
+  api.routes = [{ pattern: process.env.CUSTOM_DOMAIN, custom_domain: true }];
+  api.preview_urls = true;
+}
 const consumer = JSON.parse(readFileSync("consumer.json", "utf8"));
 const name = api.d1_databases[0].database_name;
 const findDB = () =>
